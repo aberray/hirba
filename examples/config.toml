@@ -1,0 +1,17 @@
+# Copy to .hirba.toml in the root of a repository. Every setting is optional.
+# On a pull request, the version already on the base branch counts, so a change cannot excuse itself.
+# The copy in this repository's root applies to the whole organisation scan.
+
+fail_on = "high"                                  # critical, high, medium or low
+
+# Names of your private packages. They are never sent to the public databases.
+internal_packages = ["@cntxt-delivery/*"]
+trusted_registries = ["npm.your-company.example"]
+trusted_action_owners = ["CNTXT-Delivery"]
+exclude_paths = ["docs/samples/"]
+
+[[ignore]]
+id = "CVE-2020-28500"                             # a CVE, a rule name, or the ID shown in the report
+reason = "We never pass user input to this function"
+package = "lodash"                                # optional
+expires = 2027-06-30                              # optional, then it is reported again
