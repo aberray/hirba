@@ -1,0 +1,15 @@
+# Runs on every pull request in the organisation, through an organisation ruleset.
+# The other repositories do not need their own copy.
+name: Required security check
+on: pull_request          # never pull_request_target: that would expose secrets to the pull request
+permissions:
+  contents: read
+jobs:
+  security-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # needed to compare with the base branch
+          persist-credentials: false
+      - uses: aberray/hirba@b0498275192104084f5d1355b568b5bf2578b74b
