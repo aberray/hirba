@@ -48,7 +48,7 @@ Reports are written to `hirba-report/` as HTML, Markdown and JSON. Use `--out` t
 ## Change hirba
 
 ```sh
-python3 -m unittest discover -s tests     # expect: 23 tests, OK
+python3 -m unittest discover -s tests     # expect: 26 tests, OK
 python3 -I run.py scan .                  # expect: 0 findings
 ```
 
