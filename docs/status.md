@@ -31,6 +31,8 @@ Updated 27 December 2026. Tick items off as you go.
 
 ## Rollout to CNTXT-Delivery
 
+Follow [Set up a new organisation](https://github.com/aberray/ushen/blob/main/docs/new-environment.md), which covers hirba, ushen, their GitHub Apps and the template.
+
 - [ ] Create a private `CNTXT-Delivery/hirba`
 - [ ] Replace `aberray` with `CNTXT-Delivery` in `.hirba.toml`, `examples/pr-check.yml` and these documents
 - [ ] Create a new GitHub App, key and secrets. Do not reuse the test ones
