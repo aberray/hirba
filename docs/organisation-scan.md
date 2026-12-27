@@ -8,7 +8,7 @@ Scans every repository in the organisation that owns `hirba`, and ranks what to 
 
 | When (UTC) | Riyadh | What happens |
 |---|---|---|
-| Every day, 04:17 | 07:17 | Scan, plus an email if there is a new "fix now" finding |
+| Every day, 04:17 | 07:17 | Scan, plus an email while there are "fix now" findings, new or still open |
 | Mondays, 04:17 | 07:17 | The same, plus the Slack report |
 
 You can also start it by hand: **Actions > Organisation scan > Run workflow**. GitHub sometimes starts scheduled runs late. To change the time, edit both `cron` lines in `org-scan.yml` and the matching `github.event.schedule` value in the Slack step.
@@ -56,15 +56,29 @@ Read the first report before turning on email, because the first email lists eve
 | Message | Variables | Secrets |
 |---|---|---|
 | Slack, on Mondays | `SEND_SLACK` = `true` | `SLACK_WEBHOOK_URL` |
-| Email, only for new "fix now" findings | `SEND_EMAIL` = `true`, `SMTP_HOST`, `SMTP_PORT` (587 or 465), `EMAIL_FROM`, `EMAIL_TO` (separate addresses with commas) | `SMTP_USER`, `SMTP_PASSWORD` |
+| Email, every day while there are "fix now" findings | `SEND_EMAIL` = `true`, `SMTP_HOST`, `SMTP_PORT` (587 or 465), `EMAIL_FROM`, `EMAIL_TO` (separate addresses with commas) | `SMTP_USER`, `SMTP_PASSWORD` |
 
-Each finding is emailed once. To test Slack on another day, tick **Also post the weekly report to Slack** when you start the scan.
+The email stops when every "fix now" finding is fixed or [ignored](settings.md#ignore-a-finding). To test Slack on another day, tick **Also post the weekly report to Slack** when you start the scan.
 
 To see a message without sending it, run this on a downloaded report:
 
 ```sh
 python3 -I run.py notify report.json --channel email     # or --channel slack
 ```
+
+## New and still open findings
+
+hirba remembers when it first reported each finding, and shows it in the report, the email and the Slack message:
+
+| Label | Meaning |
+|---|---|
+| **New** | Reported for the first time |
+| **Still open**, highlighted | It was in the last scan too, and is still in the same place |
+| **Back again**, highlighted | It was gone, and has returned in the same place |
+
+Still open and returned findings keep the date they were first reported. "The same place" means the same problem in the same file, even if the line has moved. A finding that stays away for a year is forgotten.
+
+The dates are kept in the GitHub Actions cache of this repository. If the scan does not run for a week, GitHub may delete the cache, and the dates start again.
 
 ## What is scanned
 

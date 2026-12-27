@@ -7,7 +7,7 @@ Updated 27 December 2026. Tick items off as you go.
 - Testing happens in `aberray` first, then `CNTXT-Delivery`.
 - `hirba` stays private.
 - High and critical findings block a pull request.
-- Slack gets a report every Monday. Email goes out only for new "fix now" findings.
+- Slack gets a report every Monday. Email goes out every day while there are "fix now" findings. Those reported before are highlighted, with the date of the first report.
 - Nobody turns on sending without the owner's clear yes.
 
 ## Pull request check
@@ -26,7 +26,7 @@ Updated 27 December 2026. Tick items off as you go.
 - [x] The GitHub App is created and installed, and its ID and key are added ([steps](organisation-scan.md#set-it-up))
 - [x] The first scan lists every active private repository
 - [x] A planted problem on the `main` branch of a second private repository, `test-old`, was under "Fix now"
-- [x] Email works: two scans gave one email
+- [x] Email works
 - [ ] Slack works in a test channel
 
 ## Rollout to CNTXT-Delivery

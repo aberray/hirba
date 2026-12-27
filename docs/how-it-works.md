@@ -72,4 +72,5 @@ Your code is not sent anywhere. List private packages under `internal_packages` 
 | `scanner/packages.py` | Looks inside npm and PyPI packages |
 | `scanner/rules.py` | Backdoor and workflow rules |
 | `scanner/model.py` | Findings, settings and ranking |
+| `scanner/history.py` | Remembers when each finding was first reported |
 | `scanner/report.py` | HTML, Markdown, JSON, Slack and email text |

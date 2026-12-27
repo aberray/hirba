@@ -19,6 +19,7 @@
 | `HTTP 404` when listing repositories | The owner is a personal account, not an organisation |
 | A private repository is missing | The app is not installed on it, or the repository is archived |
 | "Incomplete" in the report | Some repositories could not be cloned or looked up. Run it again |
+| Every finding is "New" again | The history was lost, for example because the scan did not run for a week |
 | `not set: ...` in the email step | One of the email variables is missing |
 
 ## Pushing
