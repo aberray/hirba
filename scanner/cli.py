@@ -8,10 +8,11 @@ import ssl
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
-from . import CONFIG_FILE, NAME, VERSION, report
+from . import CONFIG_FILE, NAME, VERSION, history, report
 from .core import complete, new_deps, new_findings, scan_tree
 from .intel import Intel, LookupFailed, fetch
 from .model import SEVERITIES, Config, ConfigError
@@ -131,6 +132,16 @@ def cmd_org(a):
     results, notes = scan_org(a.org, token, cfg, a.include, a.exclude, log)
     if not results:
         raise ConfigError("no repositories found. Check the organisation name and what the token can see.")
+    if a.history:
+        path = Path(a.history)
+        try:
+            known = history.load(path)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            known = {}
+            notes.append("The history of earlier findings was unreadable, so the dates start again today.")
+        known = history.update(results, known, datetime.now(timezone.utc).date())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(known), "utf-8")
     md = report.markdown(results, f"{NAME}: {a.org}", notes=notes)
     write_reports(Path(a.out), results, a.org, md, notes)
     if a.github and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
@@ -166,18 +177,11 @@ def _send_email(subject, text):
 
 def cmd_notify(a):
     data = json.loads(Path(a.report).read_text("utf-8"))
-    state_file = Path(a.state) if a.state else None
     if a.channel == "email":
-        seen = {}
-        if state_file and state_file.is_file():
-            try:
-                seen = json.loads(state_file.read_text("utf-8"))
-            except ValueError:
-                log("the alert history is unreadable, so every urgent finding counts as new")
-        subject, text, state = report.urgent_email(data, seen, link=a.link)
-        print(f"Subject: {subject}\n\n{text}" if subject else "No new urgent findings, so no email is needed.")
+        subject, text = report.urgent_email(data, link=a.link)
+        print(f"Subject: {subject}\n\n{text}" if subject else "No urgent findings, so no email is needed.")
     else:
-        subject, text, state = "slack", report.chat(data, link=a.link), None
+        subject, text = "slack", report.chat(data, link=a.link)
         print(text)
     if not a.send:
         log("Preview only. Nothing was sent. Add --send to send it.")
@@ -186,9 +190,6 @@ def cmd_notify(a):
         if subject:
             _send_email(subject, text)
             log("sent")
-        if state_file:                      # only after a successful send, so a failed alert is tried again
-            state_file.parent.mkdir(parents=True, exist_ok=True)
-            state_file.write_text(json.dumps(state), "utf-8")
         return OK
     url = os.environ.get("SLACK_WEBHOOK_URL", "")
     if not url.startswith("https://"):
@@ -218,6 +219,7 @@ def main(argv=None):
     o.add_argument("org")
     o.add_argument("--include", action="append", default=[], metavar="GLOB")
     o.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    o.add_argument("--history", help="file that remembers when each finding was first reported")
     o.set_defaults(run=cmd_org)
     for x in (s, o):
         x.add_argument("--config", help=f"settings file (default: {CONFIG_FILE})")
@@ -226,7 +228,6 @@ def main(argv=None):
     n = sub.add_parser("notify", help="preview the Slack summary or the urgent email for a report.json; --send sends it")
     n.add_argument("report")
     n.add_argument("--channel", choices=["slack", "email"], default="slack")
-    n.add_argument("--state", help="file that remembers which urgent findings were already emailed")
     n.add_argument("--link", default="", help="address of the full report")
     n.add_argument("--send", action="store_true", help="send it, using SLACK_WEBHOOK_URL or the SMTP_ and EMAIL_ variables")
     n.set_defaults(run=cmd_notify)

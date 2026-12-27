@@ -5,13 +5,34 @@ import html
 import json
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from . import NAME, VERSION
 from .intel import _vkey
 from .model import SEVERITIES, URGENCIES
 
 WHEN = {"now": "Fix now", "this week": "Fix this week", "this month": "Fix this month", "backlog": "Backlog"}
+
+
+def _age(fs) -> tuple[str, str]:
+    """(status, text) for findings shown together. The oldest report counts."""
+    known = [f for f in fs if f.status]
+    old = [f for f in known if f.status != "new"]
+    if not old:
+        return ("new", "New") if known else ("", "")
+    first = date.fromisoformat(min(f.first_seen for f in old))
+    days = (datetime.now(timezone.utc).date() - first).days
+    when = "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+    status = "open" if any(f.status == "open" for f in old) else "returned"
+    text = f"{'Still open' if status == 'open' else 'Back again'}, first reported {first.day} {first:%B %Y} ({when})"
+    fresh = len(known) - len(old)
+    return status, text + (f", {fresh} more {'is' if fresh == 1 else 'are'} new" if fresh else "")
+
+
+def _tally(rs) -> str:
+    """New, still open and back again. Empty when there is no history, as in a pull request check."""
+    by = Counter(r["status"] for r in rs if r["status"])
+    return " · ".join(f"{label}: {by[s]}" for s, label in (("new", "New"), ("open", "Still open"), ("returned", "Back again"))) if by else ""
 
 
 def rows(results, findings=None):
@@ -51,6 +72,7 @@ def rows(results, findings=None):
                         evidence=top.evidence if len(fs) == 1 or key[0] != "g" else "",
                         fingerprint=top.fingerprint if key[0] == "c" else "", exploited=any(f.exploited for f in fs), dev=top.dev,
                         epss=max((f.epss for f in fs if f.epss is not None), default=None),
+                        status=_age(fs)[0], age=_age(fs)[1],
                         places=list(dict.fromkeys(p for _, p in items))))
     out.sort(key=lambda r: (URGENCIES.index(r["urgency"]), SEVERITIES.index(r["severity"]), -(r["epss"] or 0), r["name"]))
     return out
@@ -102,7 +124,10 @@ def markdown(results, title, blocking=None, notes=(), limit=100):
                 else "**No new blocking problems.**", ""]
     out += [f"> {_md(n)}" for n in notes] + ([""] if notes else [])
     if rs:
-        out += [" · ".join(f"{WHEN[u]}: {by[u]}" for u in URGENCIES), "",
+        out += [" · ".join(f"{WHEN[u]}: {by[u]}" for u in URGENCIES), ""]
+        if tally := _tally(rs):
+            out += [tally, ""]
+        out += [
                 "| When | Severity | What | Where | How to fix |", "|---|---|---|---|---|"]
     for r in rs[:limit]:
         where = ", ".join(_md(p) for _, p in r["places"][:3]) + (f" and {len(r['places']) - 3} more" if len(r["places"]) > 3 else "")
@@ -110,6 +135,8 @@ def markdown(results, title, blocking=None, notes=(), limit=100):
         what = f"**{_md(r['name'])}**: {_md(r['title'])} ({_md(ids)})"
         if r["evidence"]:
             what += f"<br><code>{_md(r['evidence'])}</code>"
+        if r["age"]:
+            what = (f"⚠️ **{r['age']}**" if r["status"] != "new" else r["age"]) + f"<br>{what}"
         if s := _signals(r):
             what += f"<br>{_md(', '.join(s))}"
         if r["fingerprint"]:
@@ -144,7 +171,7 @@ def chat(data: dict, limit=8, link="") -> str:
         mine = [r for r in rs if r["urgency"] == u]
         if mine:
             lines += ["", f"{WHEN[u]}:"]
-        lines += [safe(f"- [{r['severity']}] {r['name']} in {_repos(r)}") for r in mine[:limit]]
+        lines += [safe(f"- [{r['severity']}] {r['name']} in {_repos(r)}" + (f". {r['age']}" if r["age"] else "")) for r in mine[:limit]]
         if len(mine) > limit:
             lines.append(f"- and {len(mine) - limit} more")
     if failed := [r.name for r in results if r.error]:
@@ -154,36 +181,41 @@ def chat(data: dict, limit=8, link="") -> str:
     return "\n".join(lines)
 
 
-def urgent_email(data: dict, seen: dict, limit=25, link=""):
-    """(subject, text, state) for "fix now" findings that nobody was emailed about. Subject is empty if there are none.
-
-    seen and state map each repository to the finding IDs already reported.
-    """
+def urgent_email(data: dict, limit=25, link=""):
+    """(subject, text) for every open "fix now" finding, new ones first. The subject is empty if there are none."""
     results = _load(data)
-    state, fresh = {}, []
+    failed = [r.name for r in results if r.error]
     for r in results:
-        urgent = [f for f in r.findings if f.urgency == "now"]
-        old = set(seen.get(r.name, []))
-        # A repository that failed today keeps its history, so it is not reported again tomorrow.
-        state[r.name] = sorted({f.fingerprint for f in urgent} | (old if r.error else set()))
-        r.findings = [f for f in urgent if f.fingerprint not in old]
-        if r.findings:
-            fresh.append(r)
-    rs = rows(fresh)
+        r.findings = [f for f in r.findings if f.urgency == "now"]
+    rs = rows(results)
     if not rs:
-        return "", "", state
-    count = f"{len(rs)} urgent security problem{'s' * (len(rs) != 1)}"
-    out = [f"{NAME} found {count} in {data['target']}. They are new since the last alert.", ""]
-    for r in rs[:limit]:
-        out += [f"[{r['severity']}] {r['name']}", f"  {r['title']}", f"  Where: {_repos(r, 10)}", f"  Fix: {r['fix']}"]
-        if r["exploited"]:
-            out.append("  Attackers are already using this flaw.")
-        out.append("")
-    if len(rs) > limit:
-        out += [f"{len(rs) - limit} more are in the full report.", ""]
+        return "", ""
+    old = [r for r in rs if r["status"] in ("open", "returned")]
+    new = [r for r in rs if r not in old]
+    counts = " and ".join(filter(None, [f"{len(new)} new" if new else "", f"{len(old)} still open" if old else ""]))
+    title = f"{counts} urgent security problem{'s' * (len(rs) != 1)} in {data['target']}"
+    out = [f"{NAME} found {title}.", ""]
+    shown = 0
+    for heading, group in (("NEW", new), ("STILL OPEN - reported before and not fixed", old)):
+        part = group[:limit - shown]
+        shown += len(part)
+        if part:
+            out += [heading, ""]
+        for r in part:
+            out += [f"[{r['severity']}] {r['name']}"]
+            if r in old:
+                out.append(f"  {r['age']}")
+            out += [f"  {r['title']}", f"  Where: {_repos(r, 10)}", f"  Fix: {r['fix']}"]
+            if r["exploited"]:
+                out.append("  Attackers are already using this flaw.")
+            out.append("")
+    if len(rs) > shown:
+        out += [f"{len(rs) - shown} more are in the full report.", ""]
+    if failed:
+        out += [f"Not fully scanned: {', '.join(failed[:10])}", ""]
     if link:
         out.append(f"Full report: {link}")
-    return f"[{NAME}] {count} in {data['target']}", "\n".join(out), state
+    return f"[{NAME}] {title}", "\n".join(out)
 
 
 CSS = """
@@ -195,7 +227,8 @@ p{margin:0}.mute{color:var(--mute)}.counts{display:grid;grid-template-columns:re
 .counts a{background:var(--card);padding:14px 16px;color:inherit;text-decoration:none}.counts a:hover{text-decoration:underline}.counts b{display:block;font-size:30px;line-height:1.15;font-variant-numeric:tabular-nums}
 .note{border:1px solid var(--high);background:var(--card);padding:12px 16px;margin-top:16px}
 .item{background:var(--card);border:1px solid var(--line);margin-top:-1px;padding:16px;display:grid;grid-template-columns:84px 1fr;gap:4px 16px}
-.item>div{min-width:0}.sev{font-weight:650;text-transform:capitalize}.critical{color:var(--critical)}.high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}
+.item.open,.item.returned{border-left:5px solid var(--high)}.age{display:inline-block;margin:4px 0;padding:2px 8px;font-size:14px;font-weight:650;border:1px solid var(--line)}
+.open .age,.returned .age{color:var(--bg);background:var(--high);border-color:var(--high)}.item>div{min-width:0}.sev{font-weight:650;text-transform:capitalize}.critical{color:var(--critical)}.high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}
 .item h3{font-size:17px;margin:0;overflow-wrap:anywhere}code{font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 pre{margin:8px 0;padding:8px 10px;background:var(--bg);white-space:pre-wrap}.fix{margin-top:6px}details{margin-top:6px}summary{cursor:pointer;color:var(--mute)}ul{margin:6px 0 0;padding-left:20px}
 .wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}th,td{text-align:right;padding:9px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
@@ -216,6 +249,8 @@ def html_report(results, target, notes=()):
            f"{len(results)} {'repositories' if many else 'repository'}, {sum(len(r.deps) for r in results):,} dependencies, "
            f"{sum(r.files for r in results):,} files checked.</p><div class=counts>",
            *(f"<a href='#u{i}'><b>{by[u]}</b>{WHEN[u]}</a>" for i, u in enumerate(URGENCIES)), "</div>"]
+    if tally := _tally(rs):
+        out.append(f"<p class=mute style='margin-top:12px'>{e(tally)}</p>")
     out += [f"<p class=note>{e(n)}</p>" for n in notes]
     if not rs:
         out.append("<h2>Nothing found</h2><p>No known vulnerabilities or suspicious code in what was checked.</p>")
@@ -226,7 +261,8 @@ def html_report(results, target, notes=()):
         out.append(f"<h2 id=u{i}>{WHEN[u]}</h2>")
         for r in mine:
             places = [f"{repo}: {p}" if many else p for repo, p in r["places"]]
-            out.append(f"<div class=item><div class='sev {r['severity']}'>{r['severity']}</div><div><h3>{e(r['name'])}</h3><p>{e(r['title'])}</p>")
+            out.append(f"<div class='item {r['status']}'><div class='sev {r['severity']}'>{r['severity']}</div><div><h3>{e(r['name'])}</h3>"
+                       + (f"<p><span class=age>{e(r['age'])}</span></p>" if r["age"] else "") + f"<p>{e(r['title'])}</p>")
             if r["evidence"]:
                 out.append(f"<pre><code>{e(r['evidence'])}</code></pre>")
             if s := _signals(r):

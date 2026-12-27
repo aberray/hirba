@@ -43,6 +43,8 @@ class Finding:
     dev: bool = False
     urgency: str = ""
     occurrence: int = 0
+    status: str = ""            # new | open | returned, only known in an organisation scan
+    first_seen: str = ""        # the day it was first reported
 
     @property
     def fingerprint(self) -> str:
