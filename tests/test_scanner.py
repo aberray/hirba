@@ -240,13 +240,17 @@ class PullRequest(unittest.TestCase):
         self.assertIn("0.1", r.stdout)
 
     def test_org_scan(self):
-        repos = [{"name": "good", "clone_url": self.repo.as_uri()}, {"name": "gone", "clone_url": (self.tmp / "nope").as_uri()},
+        subprocess.run(["git", "init", "-q", "--bare", str(self.tmp / "empty.git")], check=True)
+        repos = [{"name": "good", "size": 0, "clone_url": self.repo.as_uri()},      # GitHub reports size 0 for new repositories
+                 {"name": "empty", "size": 0, "clone_url": (self.tmp / "empty.git").as_uri()}, {"name": "gone", "clone_url": (self.tmp / "nope").as_uri()},
                  {"name": "old", "archived": True, "clone_url": ""}]
         with mock.patch.object(org, "list_repos", return_value=repos):
             results, notes = org.scan_org("o", "secret-token", Config(), log=lambda m: None)
         by = {r.name: r for r in results}
         self.assertEqual({"reverse-shell"}, {f.rule for f in by["good"].findings})
         self.assertTrue(by["gone"].error)
+        self.assertEqual(("", []), (by["empty"].error, by["empty"].findings))
+        self.assertIn("Scanned 2 of 4 repositories.", notes)
         self.assertTrue(any("archived" in n for n in notes) and any("Incomplete" in n for n in notes))
         data = report.to_json(results, "o", notes)
         self.assertNotIn("secret-token", data)
