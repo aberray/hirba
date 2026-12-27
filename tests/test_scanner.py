@@ -7,13 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from scanner import CONFIG_FILE, cli, core, deps, intel, org, report, rules  # noqa: E402
+from scanner import CONFIG_FILE, cli, core, deps, history, intel, org, report, rules  # noqa: E402
 from scanner.model import Config, ConfigError, Dep, Finding, finalize  # noqa: E402
 
 BAD = {
@@ -269,41 +269,91 @@ class PullRequest(unittest.TestCase):
         env = {"SMTP_HOST": "mail.example", "EMAIL_FROM": "a@example.com", "EMAIL_TO": "b@example.com, c@example.com"}
         with mock.patch.dict(os.environ, env), mock.patch.object(cli.smtplib, "SMTP", smtp) as s, \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
-            code = cli.main(["notify", str(self.tmp / "r.json"), "--channel", "email", "--state", str(self.tmp / "s/seen.json"), *extra])
+            code = cli.main(["notify", str(self.tmp / "r.json"), "--channel", "email", *extra])
         return code, out.getvalue()
 
-    def test_urgent_email_once_per_finding(self):
-        def save(*evidence, error=""):
-            fs = finalize([Finding("code", "reverse-shell", "critical", "t", "f", evidence=e) for e in evidence] +
-                          [Finding("vulnerability", "CVE-1", "high", "t", "f", package="calm")])
-            (self.tmp / "r.json").write_text(report.to_json([core.Result("repo", fs, error=error)], "o"))
+    def scan_day(self, day, *evidence, known=None, error=""):
+        """One organisation scan of "repo" on a day. Returns the results and the new history."""
+        fs = finalize([Finding("code", "reverse-shell", "critical", "t", "f", evidence=e) for e in evidence] +
+                      [Finding("vulnerability", "CVE-1", "high", "t", "f", package="calm")])
+        res = [core.Result("repo", [] if error else fs, error=error)]
+        return res, history.update(res, known or {}, day)
 
+    def test_history(self):
+        d1, d2, d3, d4 = (date(2026, 1, n) for n in (1, 2, 3, 4))
+        state = lambda res: {f.evidence: (f.status, f.first_seen) for f in res[0].findings if f.evidence}
+        res, h = self.scan_day(d1, "one")
+        self.assertEqual({"one": ("new", "2026-01-01")}, state(res))
+        res, h = self.scan_day(d2, "one", "two", known=h)                       # still there: highlighted, first date kept
+        self.assertEqual({"one": ("open", "2026-01-01"), "two": ("new", "2026-01-02")}, state(res))
+        _, after_failure = self.scan_day(d3, known=h, error="clone failed")     # a failed scan does not mean it was fixed
+        self.assertEqual(("open", "2026-01-01"), state(self.scan_day(d4, "one", known=after_failure)[0])["one"])
+        _, h = self.scan_day(d3, "two", known=h)                                # fixed, then back in the same place
+        self.assertEqual(("returned", "2026-01-01"), state(self.scan_day(d4, "one", known=h)[0])["one"])
+        _, h = self.scan_day(d3 + timedelta(days=history.KEEP_DAYS + 9), known=h)
+        self.assertEqual(["CVE-1"], [f.rule for f in self.scan_day(d4)[0][0].findings])
+        self.assertEqual(1, len(h["repo"]))                                 # long-fixed findings are forgotten
+
+    def test_history_file(self):
+        path = self.tmp / "h.json"
+        self.assertEqual({}, history.load(path))
+        for bad in ("{", "[]", '{"r": {"id": {}}}', '{"r": {"id": {"first": "x", "last": "x", "open": true}}}'):
+            path.write_text(bad)
+            with self.assertRaises((ValueError, KeyError)):
+                history.load(path)
+        repos = [{"name": "good", "clone_url": self.repo.as_uri()}]
+        args = ["org", "o", "--history", str(path), "--out", str(self.tmp / "out")]
+        for want in ("new", "open"):                                        # the damaged file is replaced, not fatal
+            with mock.patch.object(org, "list_repos", return_value=repos), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.OK, cli.main(args))
+            data = json.loads((self.tmp / "out/report.json").read_text())
+            self.assertEqual({want}, {f["status"] for f in data["repositories"][0]["findings"]})
+
+    def test_reports_highlight_open_findings(self):
+        today = datetime.now(timezone.utc).date()
+        _, h = self.scan_day(today - timedelta(days=3), "one")
+        res, _ = self.scan_day(today, "one", "two", known=h)
+        data = json.loads(report.to_json(res, "o"))
+        for text in (report.markdown(res, "t"), report.html_report(res, "o"), report.chat(data)):
+            self.assertIn("Still open, first reported", text)
+            self.assertIn("3 days ago", text)
+        self.assertIn("class='item open'", report.html_report(res, "o"))
+        plain = [core.Result("r", finalize([Finding("code", "reverse-shell", "critical", "t", "f")]))]
+        self.assertNotIn("first reported", report.markdown(plain, "t", []))  # a pull request check has no history
+
+    def test_urgent_email_repeats_until_fixed(self):
         def smtp():
             m = mock.MagicMock()
             server = m.return_value.__enter__.return_value
             server.send_message.return_value = {}
             return m, server
-        save("one")
+
+        def save(res):
+            (self.tmp / "r.json").write_text(report.to_json(res, "o"))
+        today = datetime.now(timezone.utc).date()
+        res, h = self.scan_day(today - timedelta(days=1), "one")
+        save(res)
         m, server = smtp()
-        code, out = self.notify(smtp=m)                                     # preview: nothing sent or remembered
-        self.assertIn("1 urgent security problem in o", out)
+        out = self.notify(smtp=m)[1]                                        # preview: nothing sent
+        self.assertIn("[hirba] 1 new urgent security problem in o", out)
         self.assertNotIn("calm", out)
         server.send_message.assert_not_called()
-        server.send_message.side_effect = OSError("down")                   # failed: tried again next time
+        server.send_message.side_effect = OSError("down")
         self.assertEqual(cli.USAGE, self.notify("--send", smtp=m)[0])
-        server.send_message.side_effect = None
-        self.assertEqual(cli.OK, self.notify("--send", smtp=m)[0])
-        server.starttls.assert_called()
+        res, h = self.scan_day(today, "one", "two", known=h)                    # the old one is reported again, with its date
+        save(res)
         m, server = smtp()
-        self.notify("--send", smtp=m)                                       # same finding: quiet
-        save(error="clone failed")
-        self.notify("--send", smtp=m)
-        save("one")
-        self.notify("--send", smtp=m)                                       # back after a failed scan: quiet
-        server.send_message.assert_not_called()
-        save("one", "two")
-        self.notify("--send", smtp=m)
+        code, out = self.notify("--send", smtp=m)
+        self.assertEqual(cli.OK, code)
+        server.starttls.assert_called()
         server.send_message.assert_called_once()
+        self.assertIn("1 new and 1 still open urgent security problems in o", out)
+        self.assertIn("Still open, first reported", out)
+        self.assertLess(out.index("NEW"), out.index("STILL OPEN"))
+        save(self.scan_day(today, known=h)[0])                                  # fixed: quiet
+        m, server = smtp()
+        self.notify("--send", smtp=m)
+        server.send_message.assert_not_called()
 
 
 if __name__ == "__main__":
