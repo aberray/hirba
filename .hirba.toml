@@ -1,0 +1,3 @@
+# The rules and the test samples look like backdoors on purpose. Review changes to these files by hand.
+exclude_paths = ["tests/", "scanner/rules.py"]
+trusted_action_owners = ["aberray"]

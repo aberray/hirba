@@ -1,5 +1,5 @@
 # Copy to .github/workflows/security-check.yml in each repository you want to protect.
-# Replace COMMIT-SHA with the full 40-character commit of CNTXT-Delivery/hirba to use.
+# Replace COMMIT-SHA with the full 40-character commit of aberray/hirba to use.
 name: Security check
 on: pull_request          # never pull_request_target: that would expose secrets to the pull request
 permissions:
@@ -12,4 +12,4 @@ jobs:
         with:
           fetch-depth: 0  # needed to compare with the base branch
           persist-credentials: false
-      - uses: CNTXT-Delivery/hirba@COMMIT-SHA
+      - uses: aberray/hirba@COMMIT-SHA
