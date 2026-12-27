@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.jpg" alt="hirba logo: a chameleon in front of a shield" width="320">
+</p>
+
 # hirba
 
 Finds vulnerable libraries, malicious packages and backdoor-like code in GitHub repositories. It has two jobs:
@@ -5,7 +9,7 @@ Finds vulnerable libraries, malicious packages and backdoor-like code in GitHub 
 | Job | When it runs | What it does | Status (27 December 2026) |
 |---|---|---|---|
 | **Pull request check** | On every pull request | Fails the check if the change adds a new high or critical problem | Working, tested in `aberray/test-app` |
-| **Organisation scan** | Every day at 04:17 UTC (07:17 Riyadh) | Scans every repository and ranks what to fix first | Working, scanned all 4 repositories in `aberray`. Email and Slack are still off |
+| **Organisation scan** | Every day at 04:17 UTC (07:17 Riyadh) | Scans every repository and ranks what to fix first | Working in `aberray`. Email alerts are on, Slack is off |
 
 hirba only reads. It never changes, installs or runs what it scans. This repository is private by design, and other private repositories in the same organisation can still use it.
 
