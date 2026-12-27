@@ -22,6 +22,7 @@ hirba only reads. It never changes, installs or runs what it scans. This reposit
 | [Settings](docs/settings.md) | Ignore a finding, exclude files, change what blocks |
 | [How it works](docs/how-it-works.md) | See what is checked, how it is ranked, and the limits |
 | [Troubleshooting](docs/troubleshooting.md) | Fix a failing run |
+| [Set up a new organisation](https://github.com/aberray/ushen/blob/main/docs/new-environment.md) | Install hirba, ushen and the repository template from start to end. The guide is in `ushen` |
 | [Status and next steps](docs/status.md) | See what is done and what is left |
 
 ## Run it on your computer
