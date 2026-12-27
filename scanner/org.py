@@ -52,7 +52,7 @@ def scan_org(org, token, cfg: Config, include=(), exclude=(), log=print, workers
     archived = [r["name"] for r in everything if r.get("archived")]
     for r in everything:
         name = r["name"]
-        if r.get("archived") or r.get("disabled") or not r.get("size", 1):
+        if r.get("archived") or r.get("disabled"):      # not "size": GitHub reports 0 for new repositories that have code
             continue
         if include and not any(fnmatch.fnmatch(name, p) for p in include) or any(fnmatch.fnmatch(name, p) for p in exclude):
             continue
@@ -90,6 +90,7 @@ def scan_org(org, token, cfg: Config, include=(), exclude=(), log=print, workers
             complete(res, own)
             res.error = f"vulnerability lookup failed ({e})"
     failed = [r.name for r, _ in pairs if r.error]
+    notes.insert(0, f"Scanned {len(pairs) - len(failed)} of {len(everything)} repositories.")
     if failed:
         notes.append(f"Incomplete: {len(failed)} repositories could not be fully scanned ({', '.join(failed[:10])}).")
     return [r for r, _ in pairs], notes + intel.warnings
