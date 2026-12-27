@@ -5,7 +5,7 @@ Finds vulnerable libraries, malicious packages and backdoor-like code in GitHub 
 | Job | When it runs | What it does | Status (27 December 2026) |
 |---|---|---|---|
 | **Pull request check** | On every pull request | Fails the check if the change adds a new high or critical problem | Working, tested in `aberray/test-app` |
-| **Organisation scan** | Every day at 04:17 UTC (07:17 Riyadh) | Scans every repository and ranks what to fix first | Built, but not set up or run on GitHub yet |
+| **Organisation scan** | Every day at 04:17 UTC (07:17 Riyadh) | Scans every repository and ranks what to fix first | Working, scanned all 4 repositories in `aberray`. Email and Slack are still off |
 
 hirba only reads. It never changes, installs or runs what it scans. This repository is private by design, and other private repositories in the same organisation can still use it.
 
