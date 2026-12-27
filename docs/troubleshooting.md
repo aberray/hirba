@@ -17,7 +17,7 @@
 | No runs in the Actions tab | `.github` is missing, is not at the top level, or is not on `main` |
 | The token step fails | Wrong App ID, incomplete key, or the app is not installed |
 | `HTTP 404` when listing repositories | The owner is a personal account, not an organisation |
-| A private repository is missing | The app is not installed on it, or the repository is archived or empty |
+| A private repository is missing | The app is not installed on it, or the repository is archived |
 | "Incomplete" in the report | Some repositories could not be cloned or looked up. Run it again |
 | `not set: ...` in the email step | One of the email variables is missing |
 

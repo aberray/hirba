@@ -2,7 +2,7 @@
 
 Scans every repository in the organisation that owns `hirba`, and ranks what to fix first. In `aberray/hirba` it scans `aberray`.
 
-> **Status:** not running yet. It starts once `.github/workflows/org-scan.yml` is on `main`, and it fails until the GitHub App below is set up. Tests cover it with simulated GitHub responses; it has not run against a real organisation.
+> **Status (27 December 2026):** running every day in `aberray`, with the GitHub App `aberray-hirba-scan`. The first full scan covered 4 of 4 repositories and found nothing. Email and Slack are not turned on yet. The setup steps below are for another organisation, such as `CNTXT-Delivery`.
 
 ## Schedule
 
@@ -69,7 +69,7 @@ python3 -I run.py notify report.json --channel email     # or --channel slack
 ## What is scanned
 
 - The default branch of every repository the app can see, including forks.
-- Archived, disabled and empty repositories are skipped.
+- Archived and disabled repositories are skipped. The report says how many repositories were scanned.
 - Published packages are checked against known vulnerabilities and malware, but not opened. Only the pull request check and `--inspect all` look inside them.
 - Each repository's own `.hirba.toml` applies, together with [some organisation-wide settings](settings.md#organisation-wide-settings).
 
