@@ -25,8 +25,8 @@ Updated 27 December 2026. Tick items off as you go.
 - [x] The **Tests** run is green
 - [x] The GitHub App is created and installed, and its ID and key are added ([steps](organisation-scan.md#set-it-up))
 - [x] The first scan lists every active private repository
-- [ ] A planted bad package on the `main` branch of a second private repository, `test-old`, is under "Fix now"
-- [ ] Email works: sent only to yourself, two scans give one email
+- [x] A planted problem on the `main` branch of a second private repository, `test-old`, was under "Fix now"
+- [x] Email works: two scans gave one email
 - [ ] Slack works in a test channel
 
 ## Rollout to CNTXT-Delivery

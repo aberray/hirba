@@ -2,7 +2,7 @@
 
 Scans every repository in the organisation that owns `hirba`, and ranks what to fix first. In `aberray/hirba` it scans `aberray`.
 
-> **Status (27 December 2026):** running every day in `aberray`, with the GitHub App `aberray-hirba-scan`. The first full scan covered 4 of 4 repositories and found nothing. Email and Slack are not turned on yet. The setup steps below are for another organisation, such as `CNTXT-Delivery`.
+> **Status (27 December 2026):** running every day in `aberray`, with the GitHub App `aberray-hirba-scan`. The first full scan covered 4 of 4 repositories and found nothing. Email alerts are on and tested, Slack is off. The setup steps below are for another organisation, such as `CNTXT-Delivery`.
 
 ## Schedule
 
