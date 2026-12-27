@@ -1,5 +1,5 @@
 # Scans every repository in the organisation that owns this repository. Read-only.
-# Every day: email, only when something new must be fixed now. Mondays: summary to Slack.
+# Every day: email while something must be fixed now, new or still open. Mondays: summary to Slack.
 name: Organisation scan
 on:
   schedule:
@@ -30,11 +30,23 @@ jobs:
           owner: ${{ github.repository_owner }}
           permission-contents: read
           permission-metadata: read
+      - name: Recall when findings were first reported
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: history/
+          key: history-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: history-
       - name: Scan
         env:
           GITHUB_TOKEN: ${{ steps.token.outputs.token }}
           ORG: ${{ github.repository_owner }}
-        run: python3 -I run.py org "$ORG" --github --out report
+        run: python3 -I run.py org "$ORG" --github --out report --history history/findings.json
+      - name: Remember when findings were first reported
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: history/
+          key: history-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -48,15 +60,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 -I run.py notify report/report.json --channel slack --link "$LINK" --send
-      - name: Recall earlier alerts
-        if: ${{ !cancelled() && vars.SEND_EMAIL == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: alert-history/
-          key: alerts-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: alerts-
-      - name: Email new urgent findings
-        id: email
+      - name: Email urgent findings
         if: ${{ !cancelled() && vars.SEND_EMAIL == 'true' }}
         env:
           SMTP_HOST: ${{ vars.SMTP_HOST }}
@@ -66,10 +70,4 @@ jobs:
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
           EMAIL_TO: ${{ vars.EMAIL_TO }}
           LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 -I run.py notify report/report.json --channel email --state alert-history/seen.json --link "$LINK" --send
-      - name: Remember alerts
-        if: ${{ !cancelled() && steps.email.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: alert-history/
-          key: alerts-${{ github.run_id }}-${{ github.run_attempt }}
+        run: python3 -I run.py notify report/report.json --channel email --link "$LINK" --send
