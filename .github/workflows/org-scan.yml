@@ -1,0 +1,75 @@
+# Scans every repository in the organisation that owns this repository. Read-only.
+# Every day: email, only when something new must be fixed now. Mondays: summary to Slack.
+name: Organisation scan
+on:
+  schedule:
+    - cron: "17 4 * * 1"        # Monday, with the Slack report (UTC)
+    - cron: "17 4 * * 0,2-6"    # the other days
+  workflow_dispatch:
+    inputs:
+      slack:
+        description: Also post the weekly report to Slack
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: org-scan
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.SCANNER_APP_ID }}
+          private-key: ${{ secrets.SCANNER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-metadata: read
+      - name: Scan
+        env:
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+        run: python3 -I run.py org "$ORG" --github --out report
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: security-report
+          path: report/
+          retention-days: 30
+      # Messages stay off until an administrator sets the variables SEND_SLACK / SEND_EMAIL to true.
+      - name: Weekly report to Slack
+        if: ${{ !cancelled() && vars.SEND_SLACK == 'true' && (github.event.schedule == '17 4 * * 1' || inputs.slack) }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -I run.py notify report/report.json --channel slack --link "$LINK" --send
+      - name: Recall earlier alerts
+        if: ${{ !cancelled() && vars.SEND_EMAIL == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: alert-history/
+          key: alerts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: alerts-
+      - name: Email new urgent findings
+        id: email
+        if: ${{ !cancelled() && vars.SEND_EMAIL == 'true' }}
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_TO: ${{ vars.EMAIL_TO }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -I run.py notify report/report.json --channel email --state alert-history/seen.json --link "$LINK" --send
+      - name: Remember alerts
+        if: ${{ !cancelled() && steps.email.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: alert-history/
+          key: alerts-${{ github.run_id }}-${{ github.run_attempt }}
